@@ -14,6 +14,7 @@ import { fmtNum, todayLocal } from '../dashboard/format';
 import type { AttendanceDash, DashFilters, PartnerInfo, Period, SalesDash } from '../dashboard/types';
 import type { Product, Subscription } from '../types';
 import { TodayView } from '../dashboard/TodayView';
+import { PromoBanner } from '../dashboard/PromoBanner';
 import { AdAccountFilter } from '../dashboard/AdAccountFilter';
 
 const DEFAULTS: DashFilters = { period: 'today', from: '', to: '', connectionId: '', productId: '', currency: 'BRL', adAccounts: [] };
@@ -163,17 +164,7 @@ export function Dashboard() {
         <button type="button" className="btn sm" onClick={() => setModal('trail')} data-testid="trail-btn"><Icon name="trophy" size={15} /><span className="trail-txt">Trilha de conquistas</span></button>
       </section>
 
-      {!bannerOff && (
-        <section className="promo-banner" data-testid="promo-banner">
-          <button type="button" className="pb-x" onClick={closeBanner} aria-label="Fechar"><Icon name="close" size={14} /></button>
-          <a href="/billing" onClick={(e) => { e.preventDefault(); nav('/billing'); }} aria-label="Promoção de lançamento: instâncias a partir de R$ 89,90">
-            <picture>
-              <source media="(max-width:760px)" srcSet="/banners/promo-mobile.webp" width={1672} height={941} />
-              <img src="/banners/promo-desktop.webp" width={3200} height={400} alt="Promoção de lançamento: instâncias a partir de R$ 89,90" />
-            </picture>
-          </a>
-        </section>
-      )}
+      {!bannerOff && <PromoBanner onClose={closeBanner} />}
 
       {sub !== undefined && <SubscriptionAlert status={sub?.status ?? 'inactive'} />}
 
