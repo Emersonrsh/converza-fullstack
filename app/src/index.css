@@ -3302,3 +3302,7 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .promo-banner{position:relative;border-radius:16px;overflow:hidden;line-height:0;background:#04201f}
 .promo-banner a{display:block}
 .promo-banner img{display:block;width:100%;height:auto}
+@media (min-width:761px){
+  .promo-banner{background:linear-gradient(90deg,#001f1b,#002a25 50%,#003a31)}
+  .promo-banner img{max-height:280px;object-fit:contain}
+}

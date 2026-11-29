@@ -169,7 +169,7 @@ export function Dashboard() {
           <a href="/billing" onClick={(e) => { e.preventDefault(); nav('/billing'); }} aria-label="Promoção de lançamento: instâncias a partir de R$ 89,90">
             <picture>
               <source media="(max-width:760px)" srcSet="/banners/promo-mobile.webp" width={1672} height={941} />
-              <img src="/banners/promo-desktop.webp" width={2172} height={724} alt="Promoção de lançamento: instâncias a partir de R$ 89,90" />
+              <img src="/banners/promo-desktop.webp" width={1299} height={261} alt="Promoção de lançamento: instâncias a partir de R$ 89,90" />
             </picture>
           </a>
         </section>
