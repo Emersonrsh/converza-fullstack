@@ -1,4 +1,3 @@
-import { Logo } from '../components/Logo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SubscriptionAlert } from '../components/SubscriptionAlert';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -23,7 +22,7 @@ const PERIOD_OPTS: [Period, string][] = [
   ['month', 'Este mês'], ['last_month', 'Mês passado'], ['custom', 'Personalizado'],
 ];
 const filtersKey = (acc: string | null) => `converza:dash:filters:${acc}`;
-const bannerKey = (acc: string | null) => `converza:dash:partnerBanner:${acc}`;
+const bannerKey = (acc: string | null) => `converza:dash:promoBanner:${acc}`;
 
 // o produto vem do menu "Dashboards" (endereço), não dos filtros salvos
 function loadSaved(acc: string | null): DashFilters | null {
@@ -164,31 +163,15 @@ export function Dashboard() {
         <button type="button" className="btn sm" onClick={() => setModal('trail')} data-testid="trail-btn"><Icon name="trophy" size={15} /><span className="trail-txt">Trilha de conquistas</span></button>
       </section>
 
-      {partner?.enabled && !bannerOff && (
-        <section className="pbanner" data-testid="partner-banner">
+      {!bannerOff && (
+        <section className="promo-banner" data-testid="promo-banner">
           <button type="button" className="pb-x" onClick={closeBanner} aria-label="Fechar"><Icon name="close" size={14} /></button>
-          <div className="pb-brand">
-            <Logo size={50} className="pb-logo" />
-            <div><b>CONVERZA</b><small>vendas no automático</small></div>
-          </div>
-          <div className="pb-sep" />
-          <div className="pb-main">
-            <small>Torne-se nosso</small>
-            <b>PARCEIRO</b>
-            <span className="pb-chip"><Icon name="bot" size={14} />Plataforma de vendas com IA no WhatsApp</span>
-          </div>
-          <div className="pb-sep hide-sm" />
-          <div className="pb-pct hide-sm"><small>até</small><b>{partner.commissionPercent}%</b><small>de comissão</small></div>
-          <button type="button" className="pb-cta" onClick={() => setModal('partner')}>Quero ser parceiro<Icon name="arrowRight" size={16} /></button>
-          <svg className="pb-art" viewBox="0 0 220 160" aria-hidden="true">
-            <circle cx="150" cy="80" r="70" fill="#fff" fillOpacity=".06" />
-            <circle cx="150" cy="80" r="44" fill="#fff" fillOpacity=".07" />
-            <rect x="96" y="38" width="86" height="44" rx="14" fill="#fff" fillOpacity=".9" />
-            <path d="M112 82l-6 14 18-14Z" fill="#fff" fillOpacity=".9" />
-            <circle cx="122" cy="60" r="5" fill="#0b8278" /><circle cx="139" cy="60" r="5" fill="#0b8278" /><circle cx="156" cy="60" r="5" fill="#0b8278" />
-            <rect x="140" y="92" width="62" height="34" rx="12" fill="#f6ad3c" />
-            <text x="171" y="114" textAnchor="middle" fontSize="15" fontWeight="800" fill="#2a1a00">%</text>
-          </svg>
+          <a href="/billing" onClick={(e) => { e.preventDefault(); nav('/billing'); }} aria-label="Promoção de lançamento: instâncias a partir de R$ 89,90">
+            <picture>
+              <source media="(max-width:760px)" srcSet="/banners/promo-mobile.webp" width={1672} height={941} />
+              <img src="/banners/promo-desktop.webp" width={2172} height={724} alt="Promoção de lançamento: instâncias a partir de R$ 89,90" />
+            </picture>
+          </a>
         </section>
       )}
 
