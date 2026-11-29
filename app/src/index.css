@@ -3303,7 +3303,7 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .promo-banner{position:relative;border-radius:16px;overflow:hidden;line-height:1;container-type:inline-size;background:#021d1a}
 .promo-banner > a{display:block;color:#fff;text-decoration:none}
 .pbx-mobile{display:none;width:100%;height:auto}
-.pbx{position:relative;display:flex;align-items:center;gap:4.5cqh;height:clamp(200px,12.5cqw,300px);padding:0 4cqh 0 7cqh;container-type:size;overflow:hidden;
+.pbx{position:relative;display:flex;align-items:center;gap:4.5cqh;height:clamp(150px,12.5cqw,300px);padding:0 4cqh 0 7cqh;container-type:size;overflow:hidden;
   background:
     radial-gradient(34cqw 120cqh at 78% 62%, rgba(25,230,193,.26), transparent 70%),
     radial-gradient(28cqw 110cqh at 46% 50%, rgba(25,230,193,.10), transparent 70%),
@@ -3335,7 +3335,8 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .pbx-arc path{fill:none;stroke:#2ee6c3;stroke-width:3;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 4px rgba(25,230,193,.9))}
 .pbx-laptop{flex:none;height:116cqh;width:auto;margin:10cqh 0 -10cqh;align-self:flex-end;filter:drop-shadow(0 4cqh 8cqh rgba(0,0,0,.35))}
 @container (max-aspect-ratio: 7.4/1){ .pbx-feats{display:none} }
-@container (max-aspect-ratio: 5.4/1){ .pbx-brand div{display:none} .pbx{padding-left:5cqh} }
+@container (max-aspect-ratio: 6.2/1){ .pbx-brand,.pbx-sep{display:none} .pbx{padding-left:5cqh} }
+@container (max-width: 620px){ .pbx{display:none} .pbx-mobile{display:block} }
 @media (max-width:760px){
   .pbx{display:none}
   .pbx-mobile{display:block}
