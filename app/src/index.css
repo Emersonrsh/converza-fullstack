@@ -3302,11 +3302,3 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .promo-banner{position:relative;border-radius:16px;overflow:hidden;line-height:0;background:#04201f}
 .promo-banner a{display:block}
 .promo-banner img{display:block;width:100%;height:auto}
-.promo-banner a{position:relative;z-index:1}
-.promo-bg{display:none}
-@media (min-width:761px){
-  .promo-banner{background:#022a26}
-  /* a própria arte, ampliada e desfocada, preenche as laterais da faixa */
-  .promo-bg{display:block;position:absolute;inset:-60px;background:url('/banners/promo-desktop.webp') center/cover no-repeat;filter:blur(38px) brightness(.75) saturate(1.2)}
-  .promo-banner img{width:min(100%,900px);height:auto;margin:0 auto;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
-}
