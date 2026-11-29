@@ -3327,7 +3327,7 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .pbx-pill svg{width:9cqh;height:9cqh;fill:none;stroke:#5ff0d2;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .pbx-lead{margin-top:4cqh;font-size:12.5cqh;font-weight:800;letter-spacing:-.01em;white-space:nowrap;background:linear-gradient(180deg,#fff,#cfd8d6);-webkit-background-clip:text;background-clip:text;color:transparent}
 .pbx-price{display:flex;align-items:flex-start;margin-top:1cqh;font-weight:800;font-style:italic;line-height:.9;letter-spacing:-.02em;white-space:nowrap;filter:drop-shadow(0 0 4cqh rgba(25,230,193,.55))}
-.pbx-price > span{background-image:linear-gradient(180deg,#ffffff 0%,#e6fff9 45%,#4ff2cf 100%);-webkit-background-clip:text;background-clip:text;color:transparent;padding-right:.06em}
+.pbx-price > span{background-image:linear-gradient(180deg,#ffffff 0%,#e6fff9 45%,#4ff2cf 100%);-webkit-background-clip:text;background-clip:text;color:transparent;padding:.04em .22em .04em .04em;margin-right:-.18em}
 .pbx-price .cur{font-size:21cqh;margin-top:8cqh;margin-right:2.5cqh;background-image:linear-gradient(180deg,#ffffff,#b9c6c3)}
 .pbx-price .int{font-size:47cqh}
 .pbx-price .dec{font-size:27cqh;margin-top:2.5cqh}
