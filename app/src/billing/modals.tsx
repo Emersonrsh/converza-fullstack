@@ -3,7 +3,7 @@ import { ApiError, api } from '../api';
 import { Icon } from '../icons';
 import { Modal, cx, toast } from '../components/ui';
 import {
-  docValid, fmtDate, fmtInt, fmtMoney, maskDoc, normDoc, openPayment, pl, type CheckoutResult, type Summary,
+  docValid, fmtDate, fmtInt, fmtMoney, maskDoc, normDoc, offerFits, offerWhen, openPayment, pl, type CheckoutResult, type Offer, type Summary,
 } from './types';
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Erro inesperado');
@@ -90,7 +90,29 @@ export function SubscribeModal({ s, onClose }: { s: Summary; onClose: () => void
   const [err, setErr] = useState<string | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const continuing = sub.status === 'active' && sub.cancelAtPeriodEnd;
-  const unit = country === 'BR' ? s.pricing.instanceBRL : s.pricing.instanceUSD;
+  const [coupon, setCoupon] = useState('');
+  const [couponOffer, setCouponOffer] = useState<Offer | null>(null);
+  const [couponErr, setCouponErr] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  // promoção que vale: o cupom aplicado ou a automática do momento (reativando, segue a que já tinha)
+  const kept = continuing && sub.promo && !couponOffer ? sub.promo : null;
+  // cupom e promoção automática não somam: vale a que sai mais barata
+  const autoFits = offerFits(s.offer, n);
+  const couponFits = offerFits(couponOffer, n);
+  const offer = country !== 'BR' || kept ? null
+    : couponOffer && couponFits && (!autoFits || couponOffer.unitPrice <= s.offer!.unitPrice) ? couponOffer
+      : autoFits ? s.offer : (couponOffer ?? s.offer);
+  const couponWorse = !!couponOffer && offer !== couponOffer && autoFits;
+  const promoOn = offerFits(offer, n);
+  const unit = country === 'BR' ? (kept ? kept.unitPrice : promoOn ? offer!.unitPrice : s.pricing.instanceBRL) : s.pricing.instanceUSD;
+
+  async function applyCoupon() {
+    setChecking(true); setCouponErr(null);
+    try {
+      const r = await api.post<{ offer: Offer }>('/billing/coupon', { code: coupon.trim(), instances: n });
+      setCouponOffer(r.offer);
+    } catch (e) { setCouponOffer(null); setCouponErr(errMsg(e)); } finally { setChecking(false); }
+  }
   const cur = country === 'BR' ? 'BRL' : 'USD';
   const p = s.pricing.perInstance;
   const docMissing = country === 'BR' && !sub.hasTaxId && !docValid(doc);
@@ -100,7 +122,7 @@ export function SubscribeModal({ s, onClose }: { s: Summary; onClose: () => void
     setBusy(true); setErr(null);
     try {
       const r = await api.post<CheckoutResult>('/billing/subscribe', {
-        instances: n, country, method: country === 'BR' ? method : undefined,
+        instances: n, country, method: country === 'BR' ? method : undefined, coupon: country === 'BR' && couponOffer ? couponOffer.code : undefined,
         taxId: country === 'BR' && doc ? doc : undefined, name: country === 'BR' ? name : undefined,
       });
       if (r.url) { openPayment(r.url); setOpened(r.url); }
@@ -132,10 +154,36 @@ export function SubscribeModal({ s, onClose }: { s: Summary; onClose: () => void
         <div className="bl-qty">
           <div>
             <b>Instâncias</b>
-            <small>{fmtMoney(unit, cur)} por instância · <b data-testid="bl-subscribe-total">{fmtMoney(n * unit, cur)}/mês</b></small>
+            <small>
+              {(promoOn || kept) && <s className="faint" data-testid="bl-base-price">{fmtMoney(s.pricing.instanceBRL, cur)}</s>} {fmtMoney(unit, cur)} por instância · <b data-testid="bl-subscribe-total">{fmtMoney(n * unit, cur)}/mês</b>
+            </small>
           </div>
           <Stepper value={n} min={min} max={s.pricing.maxInstances} onChange={setN} testId="bl-qty" />
         </div>
+        {kept && <div className="bl-promo" data-testid="bl-promo"><Icon name="tag" size={14} /><span>Você continua com <b>{kept.name}</b>: {fmtMoney(kept.unitPrice)} por instância {offerWhen(kept.monthsLeft)}.</span></div>}
+        {offer && (
+          <div className={cx('bl-promo', !promoOn && 'off')} data-testid="bl-promo">
+            <Icon name="tag" size={14} />
+            <span>
+              <b>{offer.name}</b>: {fmtMoney(offer.unitPrice)} por instância {offerWhen(offer.durationMonths)}
+              {offer.durationMonths !== null && <> (depois {fmtMoney(offer.basePrice)})</>}.
+              {offer.description && <> {offer.description}</>}
+              {!promoOn && <> Vale {offer.minInstances ? `a partir de ${offer.minInstances}` : ''}{offer.minInstances && offer.maxInstances ? ' e ' : ''}{offer.maxInstances ? `até ${offer.maxInstances}` : ''} instâncias.</>}
+              {offer.endsAt && <> Até {fmtDate(offer.endsAt)}.</>}
+              {offer.spotsLeft !== null && <> Restam {fmtInt(offer.spotsLeft)} vagas.</>}
+            </span>
+          </div>
+        )}
+        {country === 'BR' && (
+          <div className="bl-coupon">
+            <input className="input" value={coupon} maxLength={30} placeholder="Tem um cupom?" onChange={(e) => { setCoupon(e.target.value.toUpperCase()); setCouponErr(null); }} data-testid="bl-coupon" />
+            {couponOffer
+              ? <button type="button" className="btn sm ghost" onClick={() => { setCouponOffer(null); setCoupon(''); }} data-testid="bl-coupon-remove">Tirar cupom</button>
+              : <button type="button" className="btn sm" disabled={!coupon.trim() || checking} onClick={() => void applyCoupon()} data-testid="bl-coupon-apply">{checking ? 'Conferindo…' : 'Aplicar'}</button>}
+          </div>
+        )}
+        {couponErr && <small className="bl-coupon-err" data-testid="bl-coupon-err">{couponErr}</small>}
+        {couponWorse && <small className="faint" data-testid="bl-coupon-worse">A promoção atual já sai mais barata que o cupom — fica valendo ela (as duas não se somam).</small>}
         <div className="bl-includes">
           <Icon name="checkCircle" size={15} />
           <span>Cada instância: 1 número de WhatsApp, {p.agents} agentes de IA, {fmtInt(p.dispatches)} disparos por ciclo e {fmtInt(p.webhookEvents)} eventos de webhook por mês.</span>

@@ -3341,3 +3341,38 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
   .pbx{display:none}
   .pbx-mobile{display:block}
 }
+
+/* Painel da plataforma → Preços e promoções */
+.pfr{display:flex;flex-direction:column;gap:14px}
+.pfr-base-row{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.pfr-price{max-width:220px}
+.pfr-money{display:flex;align-items:center;gap:6px}
+.pfr-money i{font-style:normal;font-weight:700;color:var(--muted)}
+.pfr-money .input{font-size:18px;font-weight:800}
+.pfr-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pfr-list{display:flex;flex-direction:column;gap:8px}
+.pfr-item{display:flex;align-items:center;gap:14px;text-align:left;width:100%;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:inherit;cursor:pointer;font:inherit}
+.pfr-item:hover{border-color:var(--primary)}
+.pfr-item-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pfr-item-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pfr-code{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:800;letter-spacing:.04em;padding:2px 8px;border-radius:6px;background:var(--primary-50,rgba(25,230,193,.12));color:var(--primary)}
+.pfr-auto{font-size:12px;color:var(--muted)}
+.pfr-item-nums{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:12px;color:var(--muted);white-space:nowrap}
+.pfr-item-nums b{color:var(--text);font-size:14px}
+.pfr-form{display:flex;flex-direction:column;gap:12px}
+.pfr-row{display:flex;gap:10px;flex-wrap:wrap}
+.pfr-row > .pfp-f{min-width:200px}
+.pfr-preview{font-size:13px;padding:8px 12px;border-radius:10px;background:var(--surface-2,rgba(255,255,255,.04));color:var(--muted)}
+.pfr-preview b{color:var(--text)}
+.pfr-check{display:flex;align-items:center;gap:8px;font-weight:600}
+.pfr-warn{font-size:13px;padding:10px 12px;border-radius:10px;border:1px solid var(--danger);color:var(--danger)}
+.pfr-ul{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+@media (max-width:700px){.pfr-item{flex-direction:column;align-items:flex-start}.pfr-item-nums{align-items:flex-start}}
+
+/* Cobrança: promoção e cupom ao assinar */
+.bl-promo{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.4;background:rgba(25,230,193,.10);border:1px solid rgba(25,230,193,.35)}
+.bl-promo svg{flex:none;margin-top:2px;color:var(--primary)}
+.bl-promo.off{opacity:.65;background:transparent;border-style:dashed}
+.bl-coupon{display:flex;gap:8px}
+.bl-coupon .input{max-width:220px;text-transform:uppercase}
+.bl-coupon-err{color:var(--danger);margin-top:-6px}

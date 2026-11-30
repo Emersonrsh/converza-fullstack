@@ -4,6 +4,7 @@ import { useAuth } from '../auth';
 import { Icon } from '../icons';
 import { Modal, Spinner, TopbarActions, cx, toast, useBackdrop } from '../components/ui';
 import { PlatformPush } from './PlatformPush';
+import { PlatformPricing } from './PlatformPricing';
 
 /**
  * Painel da plataforma: só para os donos do Converza (PLATFORM_ADMIN_EMAILS).
@@ -19,7 +20,7 @@ const FILTERS: ['all' | Status, string][] = [
   ['all', 'Todas'], ['paying', 'Pagando'], ['canceling', 'Cancelando'], ['past_due', 'Atrasadas'], ['courtesy', 'Cortesia'],
   ['house', 'Da casa'], ['inactive', 'Sem assinatura'], ['canceled', 'Canceladas'], ['suspended', 'Suspensas'],
 ];
-const ACTION: Record<string, string> = { suspend: 'Suspendeu', reactivate: 'Reativou', courtesy: 'Deu cortesia', ai_credits: 'Adicionou créditos de IA', ai_credits_remove: 'Tirou créditos de IA', push_test: 'Enviou notificação de teste', push_sale_test: 'Simulou venda (notificação)', attachments_limit: 'Mudou o limite de anexos' };
+const ACTION: Record<string, string> = { suspend: 'Suspendeu', reactivate: 'Reativou', courtesy: 'Deu cortesia', ai_credits: 'Adicionou créditos de IA', ai_credits_remove: 'Tirou créditos de IA', push_test: 'Enviou notificação de teste', push_sale_test: 'Simulou venda (notificação)', attachments_limit: 'Mudou o limite de anexos', pricing_base: 'Mudou o preço da instância', pricing_repriced: 'Atualizou as mensalidades na Asaas', promotion_create: 'Criou promoção', promotion_update: 'Editou promoção', promotion_delete: 'Apagou promoção' };
 const ROLE: Record<string, string> = { owner: 'Dono', admin: 'Administrador', agent: 'Atendente' };
 const INV: Record<string, [string, string]> = { paid: ['Paga', 'green'], pending: ['Pendente', 'amber'], overdue: ['Atrasada', 'red'], refunded: ['Reembolsada', ''], canceled: ['Cancelada', ''] };
 
@@ -399,7 +400,7 @@ function AccountDrawer({ id, onClose, onChanged }: { id: string; onClose: () => 
 
 export function Platform() {
   const { user } = useAuth();
-  const [tab, setTab] = useState<'companies' | 'audit' | 'push'>('companies');
+  const [tab, setTab] = useState<'companies' | 'audit' | 'push' | 'pricing'>('companies');
   const [o, setO] = useState<Overview | null>(null);
   const [list, setList] = useState<{ accounts: Row[]; total: number; page: number; pageSize: number } | null>(null);
   const [audit, setAudit] = useState<AuditRow[] | null>(null);
@@ -433,6 +434,7 @@ export function Platform() {
           <button type="button" role="tab" aria-selected={tab === 'companies'} className={cx(tab === 'companies' && 'on')} onClick={() => setTab('companies')} data-testid="pf-tab-companies"><Icon name="building" size={15} />Empresas</button>
           <button type="button" role="tab" aria-selected={tab === 'audit'} className={cx(tab === 'audit' && 'on')} onClick={() => setTab('audit')} data-testid="pf-tab-audit"><Icon name="list" size={15} />Registro de ações</button>
           <button type="button" role="tab" aria-selected={tab === 'push'} className={cx(tab === 'push' && 'on')} onClick={() => setTab('push')} data-testid="pf-tab-push"><Icon name="bell" size={15} />Notificações</button>
+          <button type="button" role="tab" aria-selected={tab === 'pricing'} className={cx(tab === 'pricing' && 'on')} onClick={() => setTab('pricing')} data-testid="pf-tab-pricing"><Icon name="tag" size={15} />Preços e promoções</button>
         </div>
       </TopbarActions>
 
@@ -440,7 +442,7 @@ export function Platform() {
         <Kpi icon="dollar" label="Recebido este mês" value={money(o.revenue.month)} testId="pf-kpi-revenue" tone="teal"
           sub={diff === null ? `mês passado: ${money(o.revenue.lastMonth)}` : <><span className={diff >= 0 ? 'up' : 'down'}>{diff >= 0 ? '▲' : '▼'} {Math.abs(diff)}%</span> vs. mês passado</>} />
         <Kpi icon="trendUp" label="Receita recorrente (estimada)" value={money(o.mrr)} testId="pf-kpi-mrr"
-          sub={`${num(o.payingInstances)} ${o.payingInstances === 1 ? 'número pago' : 'números pagos'} × ${money(o.price)}${o.payingIntl ? ` · +${o.payingIntl} no exterior` : ''}`} />
+          sub={`${num(o.payingInstances)} ${o.payingInstances === 1 ? 'número pago' : 'números pagos'} · preço atual ${money(o.price)}${o.payingIntl ? ` · +${o.payingIntl} no exterior` : ''}`} />
         <Kpi icon="building" label="Empresas pagando" value={num(o.companies.paying)} testId="pf-kpi-paying"
           sub={`${num(o.companies.canceling)} cancelando · ${num(o.companies.courtesy)} em cortesia`} />
         <Kpi icon="alert" label="Faturas atrasadas" value={num(o.overdue.count)} testId="pf-kpi-overdue" tone={o.overdue.count ? 'red' : undefined}
@@ -459,7 +461,7 @@ export function Platform() {
         </div>
       </div>
 
-      {tab === 'push' ? <PlatformPush /> : tab === 'companies' ? (
+      {tab === 'push' ? <PlatformPush /> : tab === 'pricing' ? <PlatformPricing onChanged={loadOverview} /> : tab === 'companies' ? (
         <div className="card ct-card pf-table-card">
           <div className="pf-table-top">
             <div className="fl-search ct-search">

@@ -15,6 +15,7 @@ import { asaasConfigured, paddleConfigured, paddleInvoicePdf, paddleSubscription
 import { connectionsInUse, openInvoices, ownerOf, subRow, type InvRow } from '../billing/store';
 import { buyDispatchPack, buyTokens, cancelSubscription, changeInstances, instanceUSD, startSubscription } from '../billing/checkout';
 import { maskTaxId, statusInfo } from '../billing/rules';
+import { basePriceBRL, bestAutomatic, offerOf, promoByCode, promoOn, unitPriceFor } from './pricing';
 
 export const billingRouter = Router();
 
@@ -67,7 +68,12 @@ billingRouter.get('/summary', asyncHandler(async (req, res) => {
   const active = sub.status === 'active';
   const renewing = active && !sub.cancelAtPeriodEnd;
   const currency = sub.billingCountry === 'INTL' ? 'USD' : 'BRL';
-  const unit = currency === 'USD' ? usd : PRICING.instanceBRL;
+  const base = await basePriceBRL();
+  // com promoção da assinatura (ainda valendo) a instância sai pelo preço dela; sem assinatura, a oferta automática do momento
+  const hasPromo = active && currency === 'BRL' && promoOn(sub);
+  const unit = currency === 'USD' ? usd : active ? await unitPriceFor(sub) : base;
+  const offerRow = !active || sub.cancelAtPeriodEnd ? await bestAutomatic(null) : null;
+  const offer = offerRow ? await offerOf(offerRow) : null;
   const contracted = active ? sub.instances : 0;
   const nextCount = sub.pendingInstances ?? sub.instances;
   const recent = canEdit
@@ -94,6 +100,8 @@ billingRouter.get('/summary', asyncHandler(async (req, res) => {
       nextDueDate: renewing ? sub.currentPeriodEnd : null,
       paymentMethod: sub.paymentMethod, billingCountry: sub.billingCountry, gateway: sub.gateway,
       cancelAtPeriodEnd: sub.cancelAtPeriodEnd, canceledAt: sub.canceledAt,
+      // promoção com que assinou: nome, preço e quantas mensalidades com desconto ainda faltam (null = enquanto assinar)
+      promo: hasPromo ? { name: sub.promoName, unitPrice: unit, basePrice: base, monthsLeft: sub.promoMonthsLeft } : null,
       renewing, canChange: renewing && !!sub.gatewaySubscriptionId,
       taxId: canEdit ? maskTaxId(sub.taxId) : null, billingName: canEdit ? sub.billingName : null, hasTaxId: !!sub.taxId,
     },
@@ -108,9 +116,11 @@ billingRouter.get('/summary', asyncHandler(async (req, res) => {
     invoices: recent.map(publicInvoice),
     gateways: { asaas: asaasConfigured(), paddle: paddleConfigured(), paddleSubscriptions: paddleSubscriptionsConfigured() },
     pricing: {
-      instanceBRL: PRICING.instanceBRL, instanceUSD: usd, tokensPer1000BRL: PRICING.tokensPer1000BRL, tokensPer1000USD: PRICING.tokensPer1000USD,
+      instanceBRL: base, instanceUSD: usd, tokensPer1000BRL: PRICING.tokensPer1000BRL, tokensPer1000USD: PRICING.tokensPer1000USD,
       tokensMin: TOKENS_MIN, tokensMax: TOKENS_MAX, tokensStep: TOKENS_STEP, maxInstances: MAX_INSTANCES, perInstance: PER_INSTANCE,
     },
+    // promoção automática que vale para quem assinar agora (o cupom é conferido em /billing/coupon)
+    offer,
     dispatchPacks: DISPATCH_PACKS,
     supportUrl: config.billing.supportUrl || null,
     canEdit,
@@ -220,9 +230,17 @@ billingRouter.post('/subscribe', asyncHandler(async (req, res) => {
     instances: z.number({ invalid_type_error: 'Escolha a quantidade de instâncias' }).int().min(1, 'Escolha pelo menos 1 instância').max(MAX_INSTANCES),
     country: z.enum(['BR', 'INTL'], { errorMap: () => ({ message: 'Escolha o país de cobrança' }) }),
     method: z.enum(['pix', 'card']).optional(),
+    coupon: z.string().trim().max(40).optional().nullable(),
     ...payerFields,
   }), req.body);
   res.json(await startSubscription(req.accountId!, b));
+}));
+
+/** Confere um cupom antes de assinar: devolve o preço com ele (ou o motivo de não valer). */
+billingRouter.post('/coupon', asyncHandler(async (req, res) => {
+  payer(req);
+  const b = parse(z.object({ code: z.string().trim().min(1, 'Digite o cupom').max(40), instances: z.number().int().min(1).max(MAX_INSTANCES).optional() }), req.body);
+  res.json({ offer: await offerOf(await promoByCode(b.code, b.instances ?? null)) });
 }));
 
 billingRouter.post('/instances', asyncHandler(async (req, res) => {

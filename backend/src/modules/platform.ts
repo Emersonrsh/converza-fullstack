@@ -9,9 +9,10 @@ import { z } from 'zod';
 import { eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { asyncHandler, AppError } from '../utils/http';
-import { patchSub } from '../billing/store';
 import { creditTokens, removeTokens } from './tokens';
 import { PRICING } from './plans';
+import { MIN_UNIT_BRL, basePriceBRL, discounted, setBasePriceBRL, unitPriceFor, type PromoRow } from './pricing';
+import { patchSub, setAsaasMonthly } from '../billing/store';
 import { emitToAccount } from '../realtime/io';
 import { config } from '../config';
 import { SAMPLE_VARS, deliverDetailed, pushConfigured, pushSaleToAccount } from './push';
@@ -43,7 +44,12 @@ const STATUS_SQL = sql`case
 /* ------------------------------------------------------------------ números do negócio */
 
 platformRouter.get('/overview', asyncHandler(async (_req, res) => {
-  const price = PRICING.instanceBRL;
+  const price = await basePriceBRL();
+  const payingSubs = await db.select().from(schema.subscriptions).innerJoin(schema.accounts, eq(schema.accounts.id, schema.subscriptions.accountId))
+    .where(sql`${schema.accounts.suspendedAt} is null and not ${schema.subscriptions.house} and ${schema.subscriptions.status} = 'active'
+      and ${schema.subscriptions.gateway} is not null and not ${schema.subscriptions.cancelAtPeriodEnd} and ${schema.subscriptions.billingCountry} = 'BR'`);
+  let mrr = 0;
+  for (const r of payingSubs) mrr += r.subscriptions.instances * await unitPriceFor(r.subscriptions);
   const [k] = rows<Record<string, unknown>>(await db.execute(sql`
     select
       count(*) as companies,
@@ -90,7 +96,7 @@ platformRouter.get('/overview', asyncHandler(async (_req, res) => {
       house: n(k.house), courtesy: n(k.courtesy), suspended: n(k.suspended), inactive: n(k.inactive), canceled30: n(k.canceled30),
     },
     // receita mensal recorrente estimada: instâncias de quem paga e renova (Brasil) × preço da instância
-    mrr: Math.round(n(k.payingInstancesBR) * price * 100) / 100,
+    mrr: Math.round(mrr * 100) / 100,
     payingInstances: n(k.payingInstancesBR),
     payingIntl: n(k.payingIntl),
     revenue: { month: n(inv.revenueMonth), lastMonth: n(inv.revenueLastMonth), months: months.map((m) => ({ month: m.month, total: n(m.total) })) },
@@ -322,4 +328,134 @@ platformRouter.post('/push/simulate-sale', asyncHandler(async (req, res) => {
   if (!r.devices) throw new AppError(404, 'Ninguém nesta empresa ativou as notificações de vendas.');
   await audit(req, a.id, a.name, 'push_sale_test', { devices: r.devices, sent: r.sent, failed: r.failed.length, removed: r.removed });
   res.json(r);
+}));
+
+/* ------------------------------------------------------------------ preço da instância e promoções */
+
+const money = z.number({ invalid_type_error: 'Informe o valor' }).finite();
+
+/** Situação da promoção para o painel. */
+function promoState(p: PromoRow, now = new Date()) {
+  if (!p.active) return 'paused';
+  if (p.startsAt && p.startsAt > now) return 'scheduled';
+  if (p.endsAt && p.endsAt <= now) return 'ended';
+  if (p.maxRedemptions !== null && p.redemptions >= p.maxRedemptions) return 'sold_out';
+  return 'live';
+}
+
+/** Assinaturas pela Asaas que renovam (são as que mudam de valor quando o preço muda). */
+async function renewingAsaas() {
+  return db.select().from(schema.subscriptions).where(sql`${schema.subscriptions.status} = 'active' and ${schema.subscriptions.gateway} = 'asaas'
+    and not ${schema.subscriptions.cancelAtPeriodEnd} and not ${schema.subscriptions.house} and ${schema.subscriptions.gatewaySubscriptionId} is not null`);
+}
+
+platformRouter.get('/pricing', asyncHandler(async (_req, res) => {
+  const [settings] = await db.select().from(schema.pricingSettings).where(eq(schema.pricingSettings.id, 1)).limit(1);
+  const list = await db.select().from(schema.promotions).orderBy(sql`${schema.promotions.createdAt} desc`);
+  const using = rows<{ id: string; n: string }>(await db.execute(sql`
+    select promotion_id as id, count(*) as n from subscriptions
+    where promotion_id is not null and status = 'active' and (promo_months_left is null or promo_months_left > 0) group by promotion_id`));
+  const usingMap = new Map(using.map((u) => [u.id, n(u.n)]));
+  const base = await basePriceBRL();
+  res.json({
+    basePrice: base, envDefault: PRICING.instanceBRL, custom: settings?.instancePriceBRL != null,
+    updatedAt: settings?.updatedAt ?? null, updatedBy: settings?.updatedBy ?? null, minUnit: MIN_UNIT_BRL,
+    renewing: (await renewingAsaas()).length,
+    promotions: list.map((p) => ({
+      ...p, discountValue: Number(p.discountValue), state: promoState(p), unitPrice: discounted(base, p.discountType, p.discountValue),
+      activeSubscribers: usingMap.get(p.id) ?? 0,
+    })),
+  });
+}));
+
+/** Novo preço da instância: vale para quem assinar e, a partir da próxima mensalidade, para quem já assina. */
+platformRouter.put('/pricing', asyncHandler(async (req, res) => {
+  const d = z.object({ instancePriceBRL: money.min(MIN_UNIT_BRL, `O preço mínimo é R$ ${MIN_UNIT_BRL},00 (limite da Asaas).`).max(100_000).nullable() }).parse(req.body);
+  const before = await basePriceBRL();
+  await setBasePriceBRL(d.instancePriceBRL === null ? null : Math.round(d.instancePriceBRL * 100) / 100, req.user!.email.toLowerCase());
+  const after = await basePriceBRL();
+  const subs = after === before ? [] : await renewingAsaas();
+  await audit(req, null, '—', 'pricing_base', { from: before, to: after, subscriptions: subs.length });
+  // as mensalidades na Asaas mudam em segundo plano (uma por vez); quem tem preço fixo de promoção não muda
+  if (subs.length) {
+    void (async () => {
+      let ok = 0; const failed: string[] = [];
+      for (const s of subs) {
+        try { await setAsaasMonthly(s, s.pendingInstances ?? s.instances); ok++; } catch (err) {
+          failed.push(s.accountId);
+          console.error(`[preço] mensalidade da conta ${s.accountId}:`, (err as Error).message);
+        }
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      await db.insert(schema.platformAudit).values({
+        actorUserId: req.user!.id, actorEmail: req.user!.email.toLowerCase(), accountId: null, accountName: '—', action: 'pricing_repriced',
+        detail: { to: after, updated: ok, failed: failed.length, failedAccounts: failed.slice(0, 50) },
+      }).catch(() => undefined);
+    })();
+  }
+  res.json({ basePrice: after, repricing: subs.length });
+}));
+
+const promoInput = z.object({
+  name: z.string().trim().min(1, 'Dê um nome à promoção').max(80),
+  description: z.string().trim().max(200).nullable().optional().transform((v) => v || null),
+  active: z.boolean().default(true),
+  code: z.string().trim().max(30).nullable().optional()
+    .transform((v) => (v ? v.toUpperCase() : null))
+    .refine((v) => v === null || /^[A-Z0-9_-]{3,30}$/.test(v), 'O cupom usa só letras, números, - e _ (de 3 a 30).'),
+  discountType: z.enum(['fixed_price', 'percent', 'amount_off'], { errorMap: () => ({ message: 'Escolha o tipo de desconto' }) }),
+  discountValue: money.positive('O desconto precisa ser maior que zero'),
+  durationMonths: z.number().int().min(1).max(120).nullable().optional().transform((v) => v ?? null),
+  startsAt: z.string().datetime({ offset: true }).nullable().optional().transform((v) => (v ? new Date(v) : null)),
+  endsAt: z.string().datetime({ offset: true }).nullable().optional().transform((v) => (v ? new Date(v) : null)),
+  maxRedemptions: z.number().int().min(1).max(1_000_000).nullable().optional().transform((v) => v ?? null),
+  minInstances: z.number().int().min(1).max(100).nullable().optional().transform((v) => v ?? null),
+  maxInstances: z.number().int().min(1).max(100).nullable().optional().transform((v) => v ?? null),
+}).superRefine((p, ctx) => {
+  if (p.discountType === 'percent' && p.discountValue >= 100) ctx.addIssue({ code: 'custom', message: 'O desconto em % precisa ser menor que 100%.' });
+  if (p.discountType === 'fixed_price' && p.discountValue < MIN_UNIT_BRL) ctx.addIssue({ code: 'custom', message: `O preço promocional mínimo é R$ ${MIN_UNIT_BRL},00 (limite da Asaas).` });
+  if (p.startsAt && p.endsAt && p.endsAt <= p.startsAt) ctx.addIssue({ code: 'custom', message: 'O fim precisa ser depois do início.' });
+  if (p.minInstances && p.maxInstances && p.minInstances > p.maxInstances) ctx.addIssue({ code: 'custom', message: 'O mínimo de instâncias não pode passar do máximo.' });
+});
+
+async function savePromo(values: z.infer<typeof promoInput>, id?: string) {
+  const row = { ...values, discountValue: values.discountValue.toFixed(2), updatedAt: new Date() };
+  try {
+    if (id) {
+      const [r] = await db.update(schema.promotions).set(row).where(eq(schema.promotions.id, id)).returning();
+      if (!r) throw new AppError(404, 'Promoção não encontrada');
+      return r;
+    }
+    const [r] = await db.insert(schema.promotions).values(row).returning();
+    return r;
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') throw new AppError(409, 'Já existe uma promoção com esse cupom.', { code: 'coupon_taken' });
+    throw err;
+  }
+}
+
+platformRouter.post('/promotions', asyncHandler(async (req, res) => {
+  const d = promoInput.parse(req.body);
+  const p = await savePromo(d);
+  await audit(req, null, '—', 'promotion_create', { id: p.id, name: p.name, code: p.code, type: p.discountType, value: Number(p.discountValue) });
+  res.status(201).json({ promotion: p });
+}));
+
+platformRouter.put('/promotions/:id', asyncHandler(async (req, res) => {
+  const id = String(req.params.id);
+  if (!UUID.test(id)) throw new AppError(404, 'Promoção não encontrada');
+  const d = promoInput.parse(req.body);
+  const p = await savePromo(d, id);
+  await audit(req, null, '—', 'promotion_update', { id: p.id, name: p.name, code: p.code, active: p.active, type: p.discountType, value: Number(p.discountValue) });
+  res.json({ promotion: p });
+}));
+
+/** Apagar: quem já assinou com ela continua com os termos que pegou. */
+platformRouter.delete('/promotions/:id', asyncHandler(async (req, res) => {
+  const id = String(req.params.id);
+  if (!UUID.test(id)) throw new AppError(404, 'Promoção não encontrada');
+  const [p] = await db.delete(schema.promotions).where(eq(schema.promotions.id, id)).returning();
+  if (!p) throw new AppError(404, 'Promoção não encontrada');
+  await audit(req, null, '—', 'promotion_delete', { id: p.id, name: p.name, code: p.code, redemptions: p.redemptions });
+  res.json({ ok: true });
 }));

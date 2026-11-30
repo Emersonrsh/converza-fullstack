@@ -689,6 +689,49 @@ export const subscriptions = pgTable('subscriptions', {
   /** conta da casa (HOUSE_EMAILS): tudo liberado, sem cobrança e sem desconto de tokens */
   house: boolean('house').notNull().default(false),
   lastTokenPurchaseAt: timestamp('last_token_purchase_at', { withTimezone: true }),
+  /** promoção com que assinou (cópia dos termos: mudar a promoção depois não muda quem já assinou) */
+  promotionId: uuid('promotion_id').references(() => promotions.id, { onDelete: 'set null' }),
+  promoName: text('promo_name'),
+  /** fixed_price | percent | amount_off */
+  promoType: text('promo_type'),
+  promoValue: numeric('promo_value', { precision: 10, scale: 2 }),
+  /** mensalidades com desconto que ainda faltam (null = enquanto continuar assinando) */
+  promoMonthsLeft: integer('promo_months_left'),
+  /** já contou como uma vaga da promoção (no primeiro pagamento) */
+  promoCounted: boolean('promo_counted').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Preço da instância definido no Painel da plataforma (uma linha só; vazio = INSTANCE_PRICE_BRL). */
+export const pricingSettings = pgTable('pricing_settings', {
+  id: integer('id').primaryKey().default(1),
+  instancePriceBRL: numeric('instance_price_brl', { precision: 10, scale: 2 }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text('updated_by'),
+});
+
+/**
+ * Promoções da assinatura (Painel da plataforma). Sem código = vale sozinha para quem assinar no período;
+ * com código = cupom que o cliente digita.
+ */
+export const promotions = pgTable('promotions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull(),
+  description: text('description'),
+  active: boolean('active').notNull().default(true),
+  code: text('code'),
+  /** fixed_price (preço da instância) | percent (% de desconto) | amount_off (R$ a menos por instância) */
+  discountType: text('discount_type').notNull(),
+  discountValue: numeric('discount_value', { precision: 10, scale: 2 }).notNull(),
+  /** quantas mensalidades com desconto (null = enquanto continuar assinando) */
+  durationMonths: integer('duration_months'),
+  startsAt: timestamp('starts_at', { withTimezone: true }),
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  maxRedemptions: integer('max_redemptions'),
+  redemptions: integer('redemptions').notNull().default(0),
+  minInstances: integer('min_instances'),
+  maxInstances: integer('max_instances'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -1491,7 +1534,7 @@ export const memberTokens = pgTable('member_tokens', {
 
 export const schema = {
   accounts, users, userTokens, memberships, connections, contacts, conversations, messages, quickReplies,
-  tags, flowFolders, flows, flowRuns, flowNodeStats, voices, knowledgeBases, agents, agentRuns, campaigns, webhooks, products, sales, adSpend, subscriptions,
+  tags, flowFolders, flows, flowRuns, flowNodeStats, voices, knowledgeBases, agents, agentRuns, campaigns, webhooks, products, sales, adSpend, subscriptions, pricingSettings, promotions,
   kanbanBoards, kanbanColumns, kanbanCards, contactFields, contactExports, webhookEvents, webhookUsage, flowPending,
   campaignRecipients, dispatchUsage, metaProfiles, metaAdAccounts, metaCampaignFlows, metaCampaignProducts, adRules, adRuleLogs, pushSubscriptions, pixels, pixelEvents, invoices, billingEvents,
   departments, businessHours, defaultFlows, teamInvites, platformInvites, supportAccess, platformAudit, storedFiles, storedFileChunks, storedFileMedia, objectTrash,

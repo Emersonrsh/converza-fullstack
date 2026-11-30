@@ -7,7 +7,7 @@ import { db, schema } from '../db';
 import { emitToAccount } from '../realtime/io';
 import { creditTokens, removeTokens } from '../modules/tokens';
 import { creditExtraDispatches } from '../modules/dispatchQuota';
-import { monthlyPrice } from '../modules/plans';
+import { countRedemption, monthlyFor } from '../modules/pricing';
 import {
   GatewayError, asaasCreateSubscription, asaasDeletePayment, asaasDeleteSubscription, asaasUpdateSubscription, paddleCancel,
 } from './gateways';
@@ -133,7 +133,7 @@ export async function dropOpen(accountId: string, kinds: string[], opts: { keepS
  */
 export async function setAsaasMonthly(sub: SubRow, instances: number) {
   if (sub.gateway !== 'asaas' || !sub.gatewaySubscriptionId) return;
-  const value = monthlyPrice(instances, 'BRL');
+  const value = await monthlyFor(sub, instances);
   try {
     await asaasUpdateSubscription(sub.gatewaySubscriptionId, { value, description: describeInstances(instances) });
     // a Asaas também muda as mensalidades que já estavam geradas (updatePendingPayments): aqui igual
@@ -198,6 +198,7 @@ async function applyInvoice(inv: InvRow, info: PaidInfo) {
       cancelAtPeriodEnd: false, canceledAt: null,
       ...(info.gatewaySubscriptionId ? { gatewaySubscriptionId: info.gatewaySubscriptionId } : meta.sub ? { gatewaySubscriptionId: meta.sub } : {}),
     });
+    if (inv.gateway === 'asaas') await applyPromoMonth(inv.accountId).catch((err) => console.error('[cobrança] promoção:', (err as Error).message));
   } else if (inv.kind === 'instances') {
     const target = Math.max(sub.instances, meta.instances ?? sub.instances);
     const updated = await patchSub(inv.accountId, { instances: target, pendingInstances: null });
@@ -211,6 +212,20 @@ async function applyInvoice(inv: InvRow, info: PaidInfo) {
     const { resumeQuotaPaused } = await import('../modules/dispatchRunner');
     await resumeQuotaPaused(inv.accountId);
   }
+}
+
+/**
+ * Mensalidade paga com promoção: ocupa a vaga (no primeiro pagamento) e desconta um mês. Acabaram os meses
+ * com desconto: a Asaas passa a cobrar o preço normal a partir da próxima mensalidade.
+ */
+async function applyPromoMonth(accountId: string) {
+  const sub = await subRow(accountId);
+  if (!sub.promoType) return;
+  if (sub.promotionId && !sub.promoCounted) await countRedemption(accountId, sub.promotionId);
+  if (sub.promoMonthsLeft === null || sub.promoMonthsLeft <= 0) return;
+  const left = sub.promoMonthsLeft - 1;
+  const updated = await patchSub(accountId, { promoMonthsLeft: left });
+  if (left === 0) await setAsaasMonthly(updated, updated.pendingInstances ?? updated.instances);
 }
 
 /** Reembolso total: marca a fatura e desfaz o que ela tinha liberado (o que ainda sobra). */

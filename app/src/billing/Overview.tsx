@@ -7,7 +7,7 @@ import { Icon } from '../icons';
 import { Spinner, toast } from '../components/ui';
 import { CancelModal, InstancesModal, SubscribeModal, TokensModal } from './modals';
 import { InvoiceTable } from './InvoiceList';
-import { fmtDate, fmtInt, fmtMoney, methodLabel, pl, type Summary } from './types';
+import { fmtDate, fmtInt, fmtMoney, methodLabel, offerWhen, pl, type Summary } from './types';
 import { openInvoice } from './actions';
 
 const STATUS_PILL: Record<Summary['status']['key'], string> = {
@@ -173,7 +173,9 @@ export function Overview() {
             <div><small>Contratadas</small><b>{fmtInt(sub.instances)}</b></div>
             <div><small>Livres</small><b data-testid="bl-free">{fmtInt(sub.free)}</b></div>
           </div>
-          <p className="bl-note">{fmtMoney(sub.billingCountry === 'INTL' ? s.pricing.instanceUSD : s.pricing.instanceBRL, cur)} por instância/mês · cada instância é uma conexão de WhatsApp.</p>
+          <p className="bl-note">{fmtMoney(sub.billingCountry === 'INTL' ? s.pricing.instanceUSD : sub.promo ? sub.promo.unitPrice : !active && s.offer && !s.offer.minInstances ? s.offer.unitPrice : s.pricing.instanceBRL, cur)} por instância/mês · cada instância é uma conexão de WhatsApp.</p>
+          {sub.promo && <p className="bl-note" data-testid="bl-sub-promo"><Icon name="tag" size={12} /> {sub.promo.name}: {offerWhen(sub.promo.monthsLeft)}{sub.promo.monthsLeft !== null ? ` (depois ${fmtMoney(sub.promo.basePrice)})` : ''}.</p>}
+          {!active && s.offer && <p className="bl-note" data-testid="bl-offer-note"><Icon name="tag" size={12} /> {s.offer.name}: {fmtMoney(s.offer.unitPrice)} por instância {offerWhen(s.offer.durationMonths)}.</p>}
           {s.canEdit && (sub.canChange
             ? <button type="button" className="btn primary bl-card-btn" onClick={() => setModal('instances')} data-testid="bl-change-2">Alterar instâncias</button>
             : sub.status !== 'past_due' && <button type="button" className="btn primary bl-card-btn" onClick={() => setModal('subscribe')} data-testid="bl-subscribe">{subscribeLabel}</button>)}

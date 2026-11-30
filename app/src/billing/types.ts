@@ -19,7 +19,11 @@ export interface Summary {
     nextDueDate: string | null; paymentMethod: string | null; billingCountry: 'BR' | 'INTL'; gateway: string | null;
     cancelAtPeriodEnd: boolean; canceledAt: string | null; renewing: boolean; canChange: boolean;
     taxId: string | null; billingName: string | null; hasTaxId: boolean;
+    /** promoção com que assinou (ainda valendo); monthsLeft null = enquanto continuar assinando */
+    promo: { name: string | null; unitPrice: number; basePrice: number; monthsLeft: number | null } | null;
   };
+  /** promoção automática para quem assinar agora */
+  offer: Offer | null;
   openInvoices: Invoice[];
   tokens: { balance: number; used: number; lastPurchaseAt: string | null };
   account: { number: number | null; name: string; createdAt: string | null; ownerName: string | null; ownerEmail: string | null };
@@ -36,6 +40,17 @@ export interface Summary {
   /** conta da casa (HOUSE_EMAILS no servidor): sem cobrança e tokens de IA sem limite */
   house?: boolean;
 }
+
+export interface Offer {
+  id: string; name: string; description: string | null; code: string | null;
+  discountType: 'fixed_price' | 'percent' | 'amount_off'; discountValue: number; durationMonths: number | null;
+  endsAt: string | null; minInstances: number | null; maxInstances: number | null;
+  unitPrice: number; basePrice: number; spotsLeft: number | null;
+}
+
+/** A promoção vale para esta quantidade de instâncias? */
+export const offerFits = (o: Offer | null, n: number) => !!o && (o.minInstances === null || n >= o.minInstances) && (o.maxInstances === null || n <= o.maxInstances);
+export const offerWhen = (months: number | null) => (months === null ? 'enquanto continuar assinando' : months === 1 ? 'na primeira mensalidade' : `nas ${months} primeiras mensalidades`);
 
 export interface CheckoutResult { url: string | null; invoiceId?: string; applied?: boolean; scheduled?: boolean; message?: string; instances?: number }
 

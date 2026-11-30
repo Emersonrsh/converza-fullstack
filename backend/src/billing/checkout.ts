@@ -7,8 +7,9 @@ import { db, schema } from '../db';
 import { config } from '../config';
 import { AppError } from '../utils/http';
 import {
-  DISPATCH_PACKS, MAX_INSTANCES, PER_INSTANCE, PRICING, TOKENS_MAX, TOKENS_MIN, TOKENS_STEP, monthlyPrice, tokensPrice,
+  DISPATCH_PACKS, MAX_INSTANCES, PER_INSTANCE, PRICING, TOKENS_MAX, TOKENS_MIN, TOKENS_STEP, tokensPrice,
 } from '../modules/plans';
+import { monthlyFor, promoFields, promoForCheckout, promoOn, unitPriceFor } from '../modules/pricing';
 import * as gw from './gateways';
 import {
   agentsInUse, connectionsInUse, createInvoice, describeInstances, dropOpen, ownerOf, patchSub, plural, setAsaasMonthly, subRow, upsertInvoiceByPayment,
@@ -114,7 +115,7 @@ async function assertNotHouse(accountId: string) {
   if (sub.house) throw new AppError(409, 'Esta é uma conta da casa: tudo já está liberado, sem cobrança.', { code: 'house' });
 }
 
-export async function startSubscription(accountId: string, input: { instances: unknown; country: Country; method?: 'pix' | 'card' } & Payer): Promise<CheckoutResult> {
+export async function startSubscription(accountId: string, input: { instances: unknown; country: Country; method?: 'pix' | 'card'; coupon?: string | null } & Payer): Promise<CheckoutResult> {
   await assertNotHouse(accountId);
   const n = instanceCount(input.instances);
   const sub = await subRow(accountId);
@@ -126,6 +127,7 @@ export async function startSubscription(accountId: string, input: { instances: u
   await assertFits(accountId, n, 'assinar com');
 
   if (input.country === 'INTL') {
+    if (input.coupon?.trim()) throw new AppError(422, 'Cupons e promoções valem só para a cobrança no Brasil (Pix ou cartão).', { code: 'coupon_brl_only' });
     needPaddle(true);
     // cancelada pela Paddle e ainda no período: desfaz o cancelamento (sem cobrança nova agora)
     if (continuing && sub.gateway === 'paddle' && sub.gatewaySubscriptionId) {
@@ -147,14 +149,19 @@ export async function startSubscription(accountId: string, input: { instances: u
 
   needAsaas();
   const method = input.method === 'card' ? 'card' : 'pix';
+  // reativando dentro do período com uma promoção que ainda vale: continua com ela (a menos que digite outro cupom)
+  const keepPromo = continuing && sub.gateway === 'asaas' && promoOn(sub) && !input.coupon?.trim();
+  const promo = keepPromo ? null : await promoForCheckout(n, input.coupon);
+  const value = await monthlyFor(keepPromo ? sub : { ...sub, ...promoFields(promo) }, n);
   const customer = await asaasCustomerFor(accountId, sub, input);
   const due = continuing ? todayBR(sub.currentPeriodEnd!) : todayBR();
   const created = await viaGateway(() => gw.asaasCreateSubscription({
-    customer, method, value: monthlyPrice(n, 'BRL'), nextDueDate: due, description: describeInstances(n), externalReference: accountId,
+    customer, method, value, nextDueDate: due, description: describeInstances(n), externalReference: accountId,
   }));
   const old = sub.gateway === 'asaas' && sub.gatewaySubscriptionId !== created.id ? sub.gatewaySubscriptionId : null;
   await patchSub(accountId, {
     gateway: 'asaas', gatewaySubscriptionId: created.id, paymentMethod: method, billingCountry: 'BR',
+    ...(keepPromo ? {} : promoFields(promo)),
     // quantas instâncias a próxima mensalidade paga libera
     pendingInstances: n,
     ...(continuing ? { cancelAtPeriodEnd: false, canceledAt: null, pendingInstances: n !== sub.instances ? n : null } : {}),
@@ -205,7 +212,7 @@ export async function changeInstances(accountId: string, value: unknown): Promis
   await dropOpen(accountId, ['instances']);
   if (n > sub.instances) {
     const extra = n - sub.instances;
-    const amount = prorata(extra, PRICING.instanceBRL, sub.currentPeriodEnd);
+    const amount = prorata(extra, await unitPriceFor(sub), sub.currentPeriodEnd);
     const until = sub.currentPeriodEnd ? brDate(sub.currentPeriodEnd) : '';
     const description = `+${plural(extra, 'instância', 'instâncias')} (proporcional${until ? ` até ${until}` : ''})`;
     const customer = sub.gatewayCustomerId;
