@@ -59,7 +59,12 @@ export const methodFromAsaas = (b: string | null | undefined) =>
   (b === 'PIX' ? 'pix' : b === 'CREDIT_CARD' || b === 'DEBIT_CARD' ? 'card' : b === 'BOLETO' ? 'boleto' : null);
 
 export async function asaasCustomer(input: { id?: string | null; name: string; cpfCnpj: string; email: string | null; externalReference: string }): Promise<string> {
-  const body = { name: input.name, cpfCnpj: input.cpfCnpj, ...(input.email ? { email: input.email } : {}), externalReference: input.externalReference };
+  // notificationDisabled: a Asaas não manda e-mail/SMS de cobrança ao cliente (cada aviso tem taxa de mensageria);
+  // o cliente vê e paga as cobranças pela tela de Cobranças do Converza
+  const body = {
+    name: input.name, cpfCnpj: input.cpfCnpj, ...(input.email ? { email: input.email } : {}), externalReference: input.externalReference,
+    notificationDisabled: true,
+  };
   if (input.id) {
     const r = await asaas<{ id: string }>(`customers/${input.id}`, 'PUT', body);
     return r.id ?? input.id;
