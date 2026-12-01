@@ -3,7 +3,7 @@
  * assinatura HMAC do corpo. Cada aviso é processado uma vez só; os que falham são tentados de novo.
  */
 import { Router, type Request } from 'express';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db';
 import { config } from '../config';
 import { asyncHandler } from '../utils/http';
@@ -14,6 +14,7 @@ import {
   markInvoiceRefunded, patchSub, plural, recordPartialRefund, subByGatewayId, updateInvoice, upsertInvoiceByPayment, type InvoiceMeta,
 } from './store';
 import { todayBR } from './rules';
+import { emitToAccount } from '../realtime/io';
 
 export const billingHooksRouter = Router();
 
@@ -91,6 +92,9 @@ interface AsaasEvent {
   id?: string; event: string; dateCreated?: string;
   payment?: gw.AsaasPayment & { originalValue?: number | null; transactionReceiptUrl?: string | null };
   subscription?: { id: string; status?: string; deleted?: boolean };
+  /** Pix Automático: autorização do débito mensal e instrução de cada débito */
+  authorization?: { id: string; status?: string; subscriptionId?: string | null; customerId?: string | null; cancellationReason?: string | null };
+  paymentInstruction?: { id: string; status?: string; dueDate?: string | null; paymentId?: string | null; refusalReason?: string | null; authorization?: { id: string } };
 }
 
 /** "2026-11-07 14:03:11" (horário de Brasília) → Date */
@@ -108,15 +112,59 @@ billingHooksRouter.post('/asaas', asyncHandler(async (req, res) => {
   if (!gw.asaasTokenOk(req.get('asaas-access-token'))) return res.status(401).json({ error: 'Token do webhook inválido' });
   const body = req.body as AsaasEvent;
   if (!body?.event) return res.status(400).json({ error: 'Aviso sem evento' });
-  const ref = body.payment?.id ?? body.subscription?.id ?? 'x';
+  const ref = body.payment?.id ?? body.subscription?.id ?? body.authorization?.id ?? body.paymentInstruction?.id ?? 'x';
   const id = `asaas:${body.id ?? `${body.event}:${ref}:${body.dateCreated ?? ''}`}`;
   if (await claimEvent(id, 'asaas', body.event, body)) await processNow(id, 'asaas', body);
   // a Asaas só precisa saber que recebemos; falhas são tentadas de novo por aqui
   res.json({ received: true });
 }));
 
+/** Motivos de cancelamento do Pix Automático, em português (os mais comuns). */
+const PIX_CANCEL_REASON: Record<string, string> = {
+  REQUESTED_BY_PAYER_USER: 'o cliente cancelou no app do banco',
+  REQUESTED_BY_RECEIVER_USER: 'cancelado pela Converza',
+  RECURRENCE_UPDATED: 'a mensalidade mudou de valor',
+  SUBSCRIPTION_UPDATED: 'a mensalidade mudou de valor',
+  SUBSCRIPTION_DELETED: 'a assinatura foi encerrada',
+};
+
+/** Avisos do Pix Automático: guarda na assinatura se o débito mensal está autorizado. */
+async function handlePixAuto(body: AsaasEvent) {
+  const ev = body.event;
+  const auth = body.authorization ?? null;
+  const authId = auth?.id ?? body.paymentInstruction?.authorization?.id ?? null;
+  // acha a assinatura: pela autorização guardada, pela assinatura da Asaas ou pelo cliente
+  let sub = authId ? (await db.select().from(schema.subscriptions).where(eq(schema.subscriptions.pixAutoId, authId)).limit(1))[0] ?? null : null;
+  if (!sub && auth?.subscriptionId) sub = await subByGatewayId('asaas', auth.subscriptionId);
+  if (!sub && auth?.customerId) {
+    sub = (await db.select().from(schema.subscriptions).where(and(eq(schema.subscriptions.gateway, 'asaas'), eq(schema.subscriptions.gatewayCustomerId, auth.customerId))).limit(1))[0] ?? null;
+  }
+  if (!sub) return;
+  // aviso de uma autorização antiga (de antes de a assinatura ser recriada): ignora
+  if (sub.pixAutoId && authId && sub.pixAutoId !== authId && !(auth?.subscriptionId && auth.subscriptionId === sub.gatewaySubscriptionId)) return;
+  if (ev.startsWith('PIX_AUTOMATIC_RECURRING_AUTHORIZATION_')) {
+    const status = gw.pixAutoStatus(auth?.status) ?? (ev.endsWith('_ACTIVATED') ? 'active' : ev.endsWith('_CANCELLED') ? 'cancelled' : ev.endsWith('_EXPIRED') ? 'expired' : ev.endsWith('_CREATED') ? 'created' : null);
+    if (!status) return;
+    const reason = auth?.cancellationReason ? PIX_CANCEL_REASON[auth.cancellationReason] ?? auth.cancellationReason : null;
+    await patchSub(sub.accountId, {
+      pixAutoId: authId ?? sub.pixAutoId, pixAutoStatus: status, pixAutoAt: asaasTime(body.dateCreated),
+      pixAutoNote: status === 'cancelled' ? (reason ? `Débito automático cancelado: ${reason}.` : 'Débito automático cancelado.') : status === 'expired' ? 'A autorização do débito automático expirou.' : null,
+    });
+    emitToAccount(sub.accountId, 'billing:changed', { pixAuto: status });
+    return;
+  }
+  if (ev === 'PIX_AUTOMATIC_RECURRING_PAYMENT_INSTRUCTION_REFUSED') {
+    const due = body.paymentInstruction?.dueDate;
+    await patchSub(sub.accountId, { pixAutoNote: `O banco recusou o débito automático${due ? ` de ${due.split('-').reverse().join('/')}` : ''}. Pague essa mensalidade pelo Pix.`, pixAutoAt: asaasTime(body.dateCreated) });
+    emitToAccount(sub.accountId, 'billing:changed', { pixAuto: 'refused' });
+  } else if (ev === 'PIX_AUTOMATIC_RECURRING_PAYMENT_INSTRUCTION_SCHEDULED' && sub.pixAutoNote?.startsWith('O banco recusou')) {
+    await patchSub(sub.accountId, { pixAutoNote: null });
+  }
+}
+
 async function handleAsaas(body: AsaasEvent) {
   const ev = body.event;
+  if (ev.startsWith('PIX_AUTOMATIC_')) return handlePixAuto(body);
   const p = body.payment;
   if (p?.id) {
     let inv = await invoiceByPayment('asaas', p.id);

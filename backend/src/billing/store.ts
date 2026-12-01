@@ -9,7 +9,8 @@ import { creditTokens, removeTokens } from '../modules/tokens';
 import { creditExtraDispatches } from '../modules/dispatchQuota';
 import { countRedemption, monthlyFor } from '../modules/pricing';
 import {
-  GatewayError, asaasCreateSubscription, asaasDeletePayment, asaasDeleteSubscription, asaasUpdateSubscription, paddleCancel,
+  GatewayError, asaasCreateSubscriptionWithPixAuto, asaasDeletePayment, asaasDeleteSubscription, asaasGetSubscription,
+  asaasSubscriptionPayments, asaasUpdateSubscription, methodFromAsaas, paddleCancel,
 } from './gateways';
 import { periodEndFromDue, todayBR } from './rules';
 
@@ -134,6 +135,14 @@ export async function dropOpen(accountId: string, kinds: string[], opts: { keepS
 export async function setAsaasMonthly(sub: SubRow, instances: number) {
   if (sub.gateway !== 'asaas' || !sub.gatewaySubscriptionId) return;
   const value = await monthlyFor(sub, instances);
+  // com Pix Automático, mudar o valor na Asaas cancela a autorização do débito: recria a assinatura (o QR Code da
+  // próxima mensalidade já traz a autorização de novo) — e só quando o valor muda mesmo
+  if (sub.paymentMethod === 'pix' && (sub.pixAutoStatus === 'created' || sub.pixAutoStatus === 'active')) {
+    const cur = await asaasGetSubscription(sub.gatewaySubscriptionId).catch(() => null);
+    if (cur && !cur.deleted && Math.abs(Number(cur.value) - value) < 0.005) return;
+    await recreateAsaasSubscription(sub, value, instances);
+    return;
+  }
   try {
     await asaasUpdateSubscription(sub.gatewaySubscriptionId, { value, description: describeInstances(instances) });
     // a Asaas também muda as mensalidades que já estavam geradas (updatePendingPayments): aqui igual
@@ -143,15 +152,37 @@ export async function setAsaasMonthly(sub: SubRow, instances: number) {
     }
   } catch (err) {
     if (!sub.gatewayCustomerId || (err instanceof GatewayError && err.retryable)) throw err;
-    const next = sub.currentPeriodEnd ? todayBR(sub.currentPeriodEnd) : todayBR();
-    // a nova primeiro: o aviso de "assinatura apagada" da antiga não pode parecer um cancelamento
-    const created = await asaasCreateSubscription({
-      customer: sub.gatewayCustomerId, method: sub.paymentMethod ?? 'pix', value, nextDueDate: next,
-      description: describeInstances(instances), externalReference: sub.accountId,
+    await recreateAsaasSubscription(sub, value, instances);
+  }
+}
+
+/**
+ * Troca a assinatura da Asaas por uma nova com o valor novo, a partir da próxima mensalidade em aberto
+ * (ou do fim do período pago). A antiga e as cobranças pendentes dela são apagadas.
+ */
+async function recreateAsaasSubscription(sub: SubRow, value: number, instances: number) {
+  if (!sub.gatewayCustomerId || !sub.gatewaySubscriptionId) return;
+  const oldId = sub.gatewaySubscriptionId;
+  const open = (await asaasSubscriptionPayments(oldId).catch(() => []))
+    .filter((p) => p.status === 'PENDING' || p.status === 'OVERDUE').map((p) => p.dueDate).sort();
+  const today = todayBR();
+  const next = open[0] && open[0] >= today ? open[0] : sub.currentPeriodEnd ? todayBR(sub.currentPeriodEnd) : today;
+  // a nova primeiro: o aviso de "assinatura apagada" da antiga não pode parecer um cancelamento
+  const { created, pix } = await asaasCreateSubscriptionWithPixAuto({
+    customer: sub.gatewayCustomerId, method: sub.paymentMethod ?? 'pix', value, nextDueDate: next < today ? today : next,
+    description: describeInstances(instances), externalReference: sub.accountId,
+  });
+  await patchSub(sub.accountId, { gatewaySubscriptionId: created.id, ...(pix ?? {}) });
+  await asaasDeleteSubscription(oldId).catch(() => {});
+  await dropOpen(sub.accountId, ['subscription'], { keepSub: created.id, gateway: 'asaas' });
+  // a primeira mensalidade da nova já aparece no Converza (sem esperar o aviso da Asaas)
+  for (const p of await asaasSubscriptionPayments(created.id).catch(() => [])) {
+    if (p.status !== 'PENDING' && p.status !== 'OVERDUE') continue;
+    await upsertInvoiceByPayment({
+      accountId: sub.accountId, gateway: 'asaas', gatewayPaymentId: p.id, kind: 'subscription', description: describeInstances(instances),
+      amount: Number(p.value).toFixed(2), currency: 'BRL', status: p.status === 'OVERDUE' ? 'overdue' : 'pending',
+      method: methodFromAsaas(p.billingType), dueDate: p.dueDate, invoiceUrl: p.invoiceUrl, meta: { instances, sub: created.id },
     });
-    await patchSub(sub.accountId, { gatewaySubscriptionId: created.id });
-    await asaasDeleteSubscription(sub.gatewaySubscriptionId).catch(() => {});
-    await dropOpen(sub.accountId, ['subscription'], { keepSub: created.id, gateway: 'asaas' });
   }
 }
 

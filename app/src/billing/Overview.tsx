@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth';
 import { getSocket } from '../socket';
 import { Icon } from '../icons';
-import { Spinner, toast } from '../components/ui';
+import { Spinner, cx, toast } from '../components/ui';
 import { CancelModal, InstancesModal, SubscribeModal, TokensModal } from './modals';
 import { InvoiceTable } from './InvoiceList';
 import { fmtDate, fmtInt, fmtMoney, methodLabel, offerWhen, pl, type Summary } from './types';
@@ -174,6 +174,7 @@ export function Overview() {
             <div><small>Livres</small><b data-testid="bl-free">{fmtInt(sub.free)}</b></div>
           </div>
           <p className="bl-note">{fmtMoney(sub.billingCountry === 'INTL' ? s.pricing.instanceUSD : sub.promo ? sub.promo.unitPrice : !active && s.offer && !s.offer.minInstances ? s.offer.unitPrice : s.pricing.instanceBRL, cur)} por instância/mês · cada instância é uma conexão de WhatsApp.</p>
+          {sub.pixAuto && <PixAutoNote p={sub.pixAuto} />}
           {sub.promo && <p className="bl-note" data-testid="bl-sub-promo"><Icon name="tag" size={12} /> {sub.promo.name}: {offerWhen(sub.promo.monthsLeft)}{sub.promo.monthsLeft !== null ? ` (depois ${fmtMoney(sub.promo.basePrice)})` : ''}.</p>}
           {!active && s.offer && <p className="bl-note" data-testid="bl-offer-note"><Icon name="tag" size={12} /> {s.offer.name}: {fmtMoney(s.offer.unitPrice)} por instância {offerWhen(s.offer.durationMonths)}.</p>}
           {s.canEdit && (sub.canChange
@@ -238,6 +239,32 @@ export function Overview() {
       {modal === 'instances' && <InstancesModal s={s} onClose={() => { setModal(null); void load(); }} />}
       {modal === 'cancel' && <CancelModal s={s} onClose={() => { setModal(null); void load(); }} />}
       {modal === 'tokens' && <TokensModal s={s} onClose={() => { setModal(null); void load(); }} />}
+    </div>
+  );
+}
+
+/** Débito automático pelo Pix (Pix Automático da Asaas). */
+function PixAutoNote({ p }: { p: NonNullable<Summary['subscription']['pixAuto']> }) {
+  if (p.status === 'active') {
+    return (
+      <div className={cx('bl-pixauto', p.note ? 'warn' : 'on')} data-testid="bl-pixauto">
+        <Icon name={p.note ? 'alert' : 'check'} size={14} />
+        <span><b>Débito automático pelo Pix ativo.</b> {p.note ?? 'As mensalidades são pagas sozinhas no vencimento, pelo seu banco.'}</span>
+      </div>
+    );
+  }
+  if (p.status === 'created') {
+    return (
+      <div className="bl-pixauto" data-testid="bl-pixauto">
+        <Icon name="bolt" size={14} />
+        <span><b>Ative o débito automático:</b> ao pagar a próxima mensalidade pelo QR Code, aceite a autorização de <b>Pix Automático</b> que o app do seu banco mostra. Depois disso, as mensalidades são pagas sozinhas.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="bl-pixauto warn" data-testid="bl-pixauto">
+      <Icon name="alert" size={14} />
+      <span><b>Débito automático desligado.</b> {p.note ?? ''} Pague as mensalidades pelo Pix normalmente.</span>
     </div>
   );
 }

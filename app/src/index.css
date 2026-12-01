@@ -3376,3 +3376,9 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .bl-coupon{display:flex;gap:8px}
 .bl-coupon .input{max-width:220px;text-transform:uppercase}
 .bl-coupon-err{color:var(--danger);margin-top:-6px}
+
+/* Cobrança: débito automático pelo Pix */
+.bl-pixauto{display:flex;align-items:flex-start;gap:8px;margin-top:10px;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.45;border:1px solid rgba(37,99,235,.35);background:rgba(37,99,235,.08)}
+.bl-pixauto svg{flex:none;margin-top:2px}
+.bl-pixauto.on{border-color:rgba(25,180,140,.4);background:rgba(25,230,193,.10)}
+.bl-pixauto.warn{border-color:rgba(217,119,6,.45);background:rgba(245,158,11,.10)}

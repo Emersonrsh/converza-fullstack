@@ -379,6 +379,13 @@
       "when": 1795620000000,
       "tag": "0053_pricing_promotions",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0054_pix_automatic",
+      "breakpoints": true
     }
   ]
 }

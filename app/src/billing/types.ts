@@ -21,6 +21,8 @@ export interface Summary {
     taxId: string | null; billingName: string | null; hasTaxId: boolean;
     /** promoção com que assinou (ainda valendo); monthsLeft null = enquanto continuar assinando */
     promo: { name: string | null; unitPrice: number; basePrice: number; monthsLeft: number | null } | null;
+    /** Pix Automático: created = oferecido, esperando o cliente autorizar no banco */
+    pixAuto: { status: 'created' | 'active' | 'cancelled' | 'expired'; note: string | null; at: string | null } | null;
   };
   /** promoção automática para quem assinar agora */
   offer: Offer | null;

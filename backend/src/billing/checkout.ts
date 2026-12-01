@@ -155,13 +155,15 @@ export async function startSubscription(accountId: string, input: { instances: u
   const value = await monthlyFor(keepPromo ? sub : { ...sub, ...promoFields(promo) }, n);
   const customer = await asaasCustomerFor(accountId, sub, input);
   const due = continuing ? todayBR(sub.currentPeriodEnd!) : todayBR();
-  const created = await viaGateway(() => gw.asaasCreateSubscription({
+  const { created, pix } = await viaGateway(() => gw.asaasCreateSubscriptionWithPixAuto({
     customer, method, value, nextDueDate: due, description: describeInstances(n), externalReference: accountId,
   }));
   const old = sub.gateway === 'asaas' && sub.gatewaySubscriptionId !== created.id ? sub.gatewaySubscriptionId : null;
   await patchSub(accountId, {
     gateway: 'asaas', gatewaySubscriptionId: created.id, paymentMethod: method, billingCountry: 'BR',
     ...(keepPromo ? {} : promoFields(promo)),
+    // Pix Automático: oferecido no QR Code da primeira mensalidade (cartão não tem)
+    ...(pix ?? { pixAutoId: null, pixAutoStatus: null, pixAutoNote: null, pixAutoAt: null }),
     // quantas instâncias a próxima mensalidade paga libera
     pendingInstances: n,
     ...(continuing ? { cancelAtPeriodEnd: false, canceledAt: null, pendingInstances: n !== sub.instances ? n : null } : {}),

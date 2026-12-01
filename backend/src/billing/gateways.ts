@@ -68,11 +68,53 @@ export async function asaasCustomer(input: { id?: string | null; name: string; c
   return r.id;
 }
 
-export async function asaasCreateSubscription(input: { customer: string; method: string; value: number; nextDueDate: string; description: string; externalReference: string }) {
-  return asaas<{ id: string; status: string }>('subscriptions', 'POST', {
+type NewSub = { customer: string; method: string; value: number; nextDueDate: string; description: string; externalReference: string };
+
+export async function asaasCreateSubscription(input: NewSub & { pixAutomatic?: 'OPTIONAL' | 'DISABLED' }) {
+  return asaas<{ id: string; status: string; pixAutomaticAuthorizationMode?: string | null }>('subscriptions', 'POST', {
     customer: input.customer, billingType: asaasBillingType(input.method), value: input.value, nextDueDate: input.nextDueDate,
     cycle: 'MONTHLY', description: input.description, externalReference: input.externalReference,
+    ...(input.pixAutomatic ? { pixAutomaticAuthorizationMode: input.pixAutomatic } : {}),
   });
+}
+
+export async function asaasGetSubscription(id: string) {
+  return asaas<{ id: string; value: number; nextDueDate: string; status: string; deleted?: boolean }>(`subscriptions/${id}`);
+}
+
+/* ---------------------------------------------------- Pix Automático (débito mensal autorizado no banco) */
+
+export type PixAutoStatus = 'created' | 'active' | 'cancelled' | 'expired' | 'unavailable';
+export const pixAutoStatus = (s: string | null | undefined): PixAutoStatus | null =>
+  s === 'CREATED' ? 'created' : s === 'ACTIVE' ? 'active' : s === 'CANCELLED' || s === 'REFUSED' ? 'cancelled' : s === 'EXPIRED' ? 'expired' : null;
+export interface PixAutoFields { pixAutoId: string | null; pixAutoStatus: PixAutoStatus | null; pixAutoNote: string | null; pixAutoAt: Date }
+
+export async function asaasPixAutoOfSubscription(subscriptionId: string): Promise<{ id: string; status: string } | null> {
+  const r = await asaas<{ data?: { id: string; status: string }[] }>(`pix/automatic/authorizations?subscriptionId=${encodeURIComponent(subscriptionId)}`);
+  return r.data?.[0] ?? null;
+}
+
+/**
+ * Cria a assinatura. Por Pix, pede o Pix Automático (o primeiro QR Code já traz a autorização do débito mensal):
+ * se a conta ou a assinatura não puder ter, a Asaas recusa com o motivo; aí cria sem e o motivo fica guardado.
+ */
+export async function asaasCreateSubscriptionWithPixAuto(input: NewSub): Promise<{ created: { id: string; status: string }; pix: PixAutoFields | null }> {
+  if (input.method !== 'pix') return { created: await asaasCreateSubscription(input), pix: null };
+  let created: { id: string; status: string; pixAutomaticAuthorizationMode?: string | null };
+  try {
+    created = await asaasCreateSubscription({ ...input, pixAutomatic: 'OPTIONAL' });
+  } catch (err) {
+    if (!(err instanceof GatewayError) || err.retryable || err.status !== 422) throw err;
+    created = await asaasCreateSubscription(input);
+    const why = err.message.replace(/^A Asaas recusou:\s*/, '');
+    console.warn(`[cobrança] Pix Automático indisponível na assinatura ${created.id}: ${why}`);
+    return { created, pix: { pixAutoId: null, pixAutoStatus: 'unavailable', pixAutoNote: why.slice(0, 300), pixAutoAt: new Date() } };
+  }
+  if (created.pixAutomaticAuthorizationMode === 'DISABLED') {
+    return { created, pix: { pixAutoId: null, pixAutoStatus: 'unavailable', pixAutoNote: 'A Asaas não ofereceu o Pix Automático nesta assinatura.', pixAutoAt: new Date() } };
+  }
+  const auth = await asaasPixAutoOfSubscription(created.id).catch(() => null);
+  return { created, pix: { pixAutoId: auth?.id ?? null, pixAutoStatus: pixAutoStatus(auth?.status) ?? 'created', pixAutoNote: null, pixAutoAt: new Date() } };
 }
 
 export async function asaasSubscriptionPayments(id: string): Promise<AsaasPayment[]> {

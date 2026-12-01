@@ -18,7 +18,7 @@ interface Promo {
 }
 interface Resp {
   basePrice: number; envDefault: number; custom: boolean; updatedAt: string | null; updatedBy: string | null; minUnit: number;
-  renewing: number; promotions: Promo[];
+  renewing: number; pixAutoRenewing: number; promotions: Promo[];
 }
 
 const STATE: Record<PromoState, [string, string]> = {
@@ -134,6 +134,7 @@ export function PlatformPricing({ onChanged }: { onChanged?: () => void }) {
             <li>Vale na hora para quem assinar a partir de agora.</li>
             <li><b>{num(data.renewing)} {data.renewing === 1 ? 'assinatura ativa muda' : 'assinaturas ativas mudam'}</b> a partir da próxima mensalidade (a do mês atual, já paga, não muda).</li>
             <li>Quem assinou com promoção de preço fixo continua pagando o preço da promoção.</li>
+            {data.pixAutoRenewing > 0 && <li><b>{num(data.pixAutoRenewing)} {data.pixAutoRenewing === 1 ? 'cliente paga' : 'clientes pagam'} por Pix Automático:</b> mudar o valor exige uma nova autorização. A Asaas troca a assinatura dele, e o débito automático volta quando ele pagar a próxima mensalidade pelo QR Code e autorizar de novo no banco.</li>}
           </ul>
         </Modal>
       )}

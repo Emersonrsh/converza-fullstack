@@ -102,6 +102,9 @@ billingRouter.get('/summary', asyncHandler(async (req, res) => {
       cancelAtPeriodEnd: sub.cancelAtPeriodEnd, canceledAt: sub.canceledAt,
       // promoção com que assinou: nome, preço e quantas mensalidades com desconto ainda faltam (null = enquanto assinar)
       promo: hasPromo ? { name: sub.promoName, unitPrice: unit, basePrice: base, monthsLeft: sub.promoMonthsLeft } : null,
+      // Pix Automático (débito mensal pelo Pix): created = esperando o cliente autorizar no banco
+      pixAuto: sub.gateway === 'asaas' && sub.paymentMethod === 'pix' && sub.pixAutoStatus && sub.pixAutoStatus !== 'unavailable'
+        ? { status: sub.pixAutoStatus, note: sub.pixAutoNote, at: sub.pixAutoAt } : null,
       renewing, canChange: renewing && !!sub.gatewaySubscriptionId,
       taxId: canEdit ? maskTaxId(sub.taxId) : null, billingName: canEdit ? sub.billingName : null, hasTaxId: !!sub.taxId,
     },

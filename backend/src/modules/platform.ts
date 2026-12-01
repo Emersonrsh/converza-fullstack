@@ -360,7 +360,11 @@ platformRouter.get('/pricing', asyncHandler(async (_req, res) => {
   res.json({
     basePrice: base, envDefault: PRICING.instanceBRL, custom: settings?.instancePriceBRL != null,
     updatedAt: settings?.updatedAt ?? null, updatedBy: settings?.updatedBy ?? null, minUnit: MIN_UNIT_BRL,
-    renewing: (await renewingAsaas()).length,
+    ...await (async () => {
+      const r = await renewingAsaas();
+      // mudar o preço recria a assinatura de quem tem Pix Automático: o cliente autoriza de novo ao pagar a próxima
+      return { renewing: r.length, pixAutoRenewing: r.filter((s) => s.paymentMethod === 'pix' && (s.pixAutoStatus === 'active' || s.pixAutoStatus === 'created')).length };
+    })(),
     promotions: list.map((p) => ({
       ...p, discountValue: Number(p.discountValue), state: promoState(p), unitPrice: discounted(base, p.discountType, p.discountValue),
       activeSubscribers: usingMap.get(p.id) ?? 0,

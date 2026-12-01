@@ -699,6 +699,12 @@ export const subscriptions = pgTable('subscriptions', {
   promoMonthsLeft: integer('promo_months_left'),
   /** já contou como uma vaga da promoção (no primeiro pagamento) */
   promoCounted: boolean('promo_counted').notNull().default(false),
+  /** Pix Automático da assinatura (Asaas): autorização do débito mensal no banco do cliente */
+  pixAutoId: text('pix_auto_id'),
+  /** created (oferecido, esperando o cliente autorizar) | active | cancelled | expired | unavailable (a Asaas não ofereceu) */
+  pixAutoStatus: text('pix_auto_status'),
+  pixAutoNote: text('pix_auto_note'),
+  pixAutoAt: timestamp('pix_auto_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
