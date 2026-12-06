@@ -9,6 +9,7 @@ import '@fontsource/jetbrains-mono/700.css';
 import './index.css';
 import './theme-revel.css';
 
+document.getElementById('site-legal')?.remove(); // o app mostra a razão social no próprio rodapé
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>

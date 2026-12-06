@@ -26,6 +26,9 @@ export function Login() {
   const { login, register } = useAuth();
   const nav = useNavigate();
   const [token] = useState(pendingInviteToken);
+  // razão social e CNPJ no rodapé (a verificação da empresa na Meta procura a razão social no site)
+  const [legal, setLegal] = useState<{ companyName: string | null; cnpj: string | null; docType?: 'cpf' | 'cnpj' | null } | null>(null);
+  useEffect(() => { api.get<{ company: { companyName: string | null; cnpj: string | null; docType?: 'cpf' | 'cnpj' | null } }>('/public/legal').then((r) => setLegal(r.company)).catch(() => {}); }, []);
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   // link de indicação (?ref=CODIGO): guarda o código e abre direto em "Criar conta"
   const [mode, setMode] = useState<'login' | 'register'>(() => {
@@ -122,6 +125,11 @@ export function Login() {
           <Link to="/privacidade" data-testid="foot-privacy">Privacidade</Link>
           <Link to="/exclusao-de-dados">Exclusão de dados</Link>
         </div>
+        {legal?.companyName && (
+          <div className="faint auth-legal" data-testid="foot-legal">
+            {legal.companyName}{legal.cnpj && legal.docType !== 'cpf' ? ` · CNPJ ${legal.cnpj}` : ''}
+          </div>
+        )}
       </div>
     </div>
   );

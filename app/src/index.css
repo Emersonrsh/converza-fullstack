@@ -3382,3 +3382,4 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .bl-pixauto svg{flex:none;margin-top:2px}
 .bl-pixauto.on{border-color:rgba(25,180,140,.4);background:rgba(25,230,193,.10)}
 .bl-pixauto.warn{border-color:rgba(217,119,6,.45);background:rgba(245,158,11,.10)}
+.auth-legal{text-align:center;font-size:11px;margin-top:6px;line-height:1.4}
