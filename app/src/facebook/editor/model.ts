@@ -414,6 +414,8 @@ export function creativeFields(o: Objective, s: AdsetDraft, a: AdDraft): Record<
       Object.assign(f, { object_id: pageId, instagram_user_id: a.igId, source_instagram_media_id: a.igMediaId, ...(cta && link.startsWith('http') ? { call_to_action: cta } : {}) });
     } else {
       f.object_story_id = a.postId.includes('_') ? a.postId : `${pageId}_${a.postId}`;
+      // sem a conta do Instagram, a Meta não tem com quem veicular o post no Instagram
+      if (a.igId) f.instagram_user_id = a.igId;
       if (cta && !s.destination.includes('WHATSAPP') && link.startsWith('http')) f.call_to_action = cta;
     }
     return f;
